@@ -1,10 +1,22 @@
 ---
 name: process-sermon
-description: Processes an AIFF or WAV sermon recording into a cleaned, leveled, 64 kbps MP3 and reviews its QC report. Use when preparing sermon audio for publication.
+description: Processes an AIFF or WAV sermon recording into a cleaned, leveled, 64 kbps MP3, reviews QC, and continues into the publication workflow when quality gates pass. Use when preparing sermon audio for publication.
 compatibility: Requires Node.js 22.12+, 24.x, or 26+, pnpm 12, FFmpeg, and FFprobe.
 ---
 
 # Process a sermon recording
+
+## Task plan
+
+Include publication in the initial task plan rather than stopping at the processed MP3:
+
+1. Find the recording and confirm metadata and artwork.
+2. Verify the project and process the recording.
+3. Review QC and report any unresolved concerns.
+4. If quality gates pass, run the publication plan, present it, then create and verify the draft.
+5. Obtain explicit publication approval, publish, verify, and clean up the matching local MP3.
+
+If the user requests processing only or no upload, stop after QC. Keep the publication approval step pending until approval is given.
 
 ## 1. Find source and confirm metadata
 
@@ -115,3 +127,11 @@ Read `.sermon-qc/<output-filename>.qc.json`. Report:
 - Treat material size mismatch as encoding-verification failure, not a valid MP3 based on extension.
 - Keep QC in gitignored `.sermon-qc/`, separate from MP3 destination.
 - Do not claim listening review from automated QC alone.
+
+## 6. Continue into publication
+
+- When all quality gates pass and no unresolved concern blocks publication, continue with [publish-sermon](../publish-sermon/SKILL.md) without asking whether to start that workflow.
+- Carry forward the processed MP3, matching QC report, confirmed metadata, and artwork. Run the read-only publication plan and present it before any remote mutation, then create and verify the draft under that skill's safety rules.
+- Report-only events are not failed quality gates. Include them in the audit and disclose that they remain unchanged and have not received a listening review. Stop for clarification if review identifies a material audio-integrity concern.
+- A processing request, metadata confirmation, or passing QC is not approval to make the sermon public. Ask for explicit publication approval after draft verification unless the user has already explicitly approved publication of this sermon.
+- After approved publication, verify the public post and remote audio, then run receipt-based cleanup. Never delete source recordings, artwork, QC reports, receipts, or diagnostics.
