@@ -121,6 +121,8 @@ pnpm publication verify <receipt.json>
 ```
 
 Repair requires confirmed rollback of prior uploads, no current attachments, and
-HTTP 404 for any stale audio URL. It updates only the selected draft and journals
+HTTP 403 or 404 for any stale audio URL matching the rolled-back upload. S3 can
+return 403 for missing objects; confirmed WordPress rollback and empty media
+searches establish deletion, not HTTP 403 alone. It updates only the selected draft and journals
 every mutation. After interrupted repair, reconcile; do not retry an upload.
 Publication still requires the separate explicit publication approval above.
