@@ -9,6 +9,7 @@ import {
   finishPublication,
   planPublication,
   reconcilePublication,
+  repairPublication,
 } from "./publication.js";
 
 /** Registers the receipt-based publication commands. */
@@ -81,6 +82,34 @@ export function registerPublicationCommands(program: Command): void {
               mediaHost: receipt.mediaHost,
               receipt: resolve(options.receipt),
             },
+            null,
+            2,
+          ),
+        );
+      },
+    );
+  publication
+    .command("repair")
+    .argument("<receipt>", "failed publication receipt")
+    .requiredOption("--post-id <id>", "explicit partial draft to finish")
+    .requiredOption("--wordpress-scripture <reference>", "confirmed primary scripture range")
+    .option("--approve", "execute the read-only repair plan", false)
+    .action(
+      async (
+        path: string,
+        options: { postId: string; wordpressScripture: string; approve: boolean },
+      ) => {
+        const config = await loadWordPressConfig();
+        console.log(
+          JSON.stringify(
+            await repairPublication(
+              resolve(path),
+              config,
+              new WordPressClient(config),
+              Number(options.postId),
+              options.wordpressScripture,
+              options.approve,
+            ),
             null,
             2,
           ),

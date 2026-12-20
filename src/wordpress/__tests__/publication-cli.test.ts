@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   finish: vi.fn<typeof import("../publication.js").finishPublication>(),
   reconcile: vi.fn<typeof import("../publication.js").reconcilePublication>(),
   cleanup: vi.fn<typeof import("../publication.js").cleanupPublication>(),
+  repair: vi.fn<typeof import("../publication.js").repairPublication>(),
 }));
 vi.mock("../publication.js", () => ({
   planPublication: mocks.plan,
@@ -14,6 +15,7 @@ vi.mock("../publication.js", () => ({
   finishPublication: mocks.finish,
   reconcilePublication: mocks.reconcile,
   cleanupPublication: mocks.cleanup,
+  repairPublication: mocks.repair,
 }));
 vi.mock("../../config/wordpress-config.js", () => ({
   loadWordPressConfig: async () => ({
@@ -36,6 +38,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("publication CLI", () => {
+  it.each([false, true])("forwards repair selection and approval %s", async (approved) => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await program().parseAsync(
+      [
+        "publication",
+        "repair",
+        "receipt.json",
+        "--post-id",
+        "40",
+        "--wordpress-scripture",
+        "2 Samuel 23:1-5",
+        ...(approved ? ["--approve"] : []),
+      ],
+      { from: "user" },
+    );
+    expect(mocks.repair).toHaveBeenCalledWith(
+      expect.stringContaining("receipt.json"),
+      expect.any(Object),
+      expect.any(Object),
+      40,
+      "2 Samuel 23:1-5",
+      approved,
+    );
+  });
   it("requires explicit approval before publishing", async () => {
     await expect(
       program().parseAsync(["publication", "publish", "receipt.json"], { from: "user" }),

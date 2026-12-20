@@ -151,7 +151,7 @@ function formatDuration(durationSeconds: number): string {
 export function buildScriptureMeta(scripture: string): Record<string, string> {
   const match = scripture
     .trim()
-    .match(/^(.+?)\s+(\d+):(\d+[a-z]?)\s*[–—-]\s*(?:(\d+):)?(\d+[a-z]?)$/iu);
+    .match(/^([A-Za-z0-9 .'-]+?)\s+(\d+):(\d+[a-z]?)\s*[–—-]\s*(?:(\d+):)?(\d+[a-z]?)$/iu);
   if (match === null) {
     throw new Error(
       `WordPress publishing requires one verse range such as "Matthew 7:24–29"; received ${JSON.stringify(scripture)}`,
