@@ -177,6 +177,20 @@ pnpm publication verify <receipt.json>
 - Orphan attachments need operator review; keep local audio until publication is verified.
 - Remove stale locks only after confirming no owning process is running.
 
+For a failed creation that left a matching partial draft but rolled back its audio,
+select the existing draft and confirmed primary passage. Preserve the full scripture
+reference in MP3 metadata. Present the read-only repair plan before approving it:
+
+```sh
+pnpm publication repair <receipt.json> --post-id <id> --wordpress-scripture '2 Samuel 23:1-5'
+pnpm publication repair <receipt.json> --post-id <id> --wordpress-scripture '2 Samuel 23:1-5' --approve
+pnpm publication verify <receipt.json>
+```
+
+Repair updates only the selected draft. It requires confirmed prior upload rollback,
+no current attachments, and HTTP 404 for any stale audio URL. Every mutation is
+journaled. After any interrupted repair, reconcile rather than uploading again.
+
 ## Development checks
 
 | Command              | Purpose                                |

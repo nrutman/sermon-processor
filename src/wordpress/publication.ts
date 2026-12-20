@@ -465,6 +465,142 @@ export async function reconcilePublication(
   });
 }
 
+/** Plans or repairs one explicitly selected, audio-less partial draft from a failed receipt. */
+export async function repairPublication(
+  path: string,
+  config: WordPressConfig,
+  api: WordPressApi,
+  postId: number,
+  wordpressScripture: string,
+  approved = false,
+): Promise<unknown> {
+  return locked(path, async () => {
+    let receipt = await load(path, config);
+    buildScriptureMeta(wordpressScripture);
+    if (!Number.isSafeInteger(postId) || postId <= 0 || receipt.state !== "failed")
+      throw new Error("Repair requires a failed receipt and explicit positive post ID");
+    if (receipt.journal.some((entry) => entry.action.startsWith("REPAIR ")))
+      throw new Error("Repair already attempted; reconcile before further action");
+    if (
+      !receipt.journal.some((entry) => entry.action === "POST sermons" && entry.phase === "intent")
+    )
+      throw new Error("Receipt has no attempted sermon creation");
+    const posts = z.array(sermonSchema).parse(await datePosts(api, receipt.request.metadata.date));
+    const post = posts.find((item) => item.id === postId);
+    const title = buildMp3Metadata(receipt.request.metadata).title;
+    if (
+      posts.length !== 1 ||
+      !post ||
+      post.status !== "draft" ||
+      (post.title.raw ?? post.title.rendered) !== title ||
+      post.featured_media !== receipt.artworkId ||
+      post["sermon-speakers"].length !== 1 ||
+      post["sermon-speakers"][0] !== receipt.speaker.id ||
+      post["sermon-series"].length !== 1 ||
+      post["sermon-series"][0] !== receipt.series.id
+    )
+      throw new Error("Selected partial draft does not uniquely match the receipt");
+    if (
+      (await matchingMedia(api, receipt.request.input)).length ||
+      (await all(api, `media?context=edit&parent=${postId}`)).length
+    )
+      throw new Error("Existing audio or attachments require reconciliation, not another upload");
+    // A missing search result alone cannot resolve a lost upload response.
+    const uploads = receipt.journal.filter((entry) => entry.action.startsWith("UPLOAD "));
+    if (
+      uploads.filter((entry) => entry.phase === "intent").length !==
+      uploads.filter((entry) => entry.phase === "complete").length
+    )
+      throw new Error("Unresolved upload intent; reconcile before repair");
+    for (const entry of uploads.filter((item) => item.phase === "complete")) {
+      const { id } = z.object({ id: z.number().int().positive() }).parse(entry.result);
+      if (
+        !receipt.journal.some(
+          (item) => item.action === `DELETE media/${id}?force=true` && item.phase === "complete",
+        )
+      )
+        throw new Error("Prior uploaded media has no confirmed rollback");
+    }
+    const staleAudio = post.meta["_ct_sm_audio_file"];
+    if (staleAudio) {
+      const rolledBack = uploads.some(
+        (entry) =>
+          entry.phase === "complete" &&
+          z.object({ source_url: z.string().optional() }).parse(entry.result).source_url ===
+            staleAudio,
+      );
+      if (typeof staleAudio !== "string" || !rolledBack)
+        throw new Error("Existing audio requires reconciliation, not another upload");
+      verifyUploadedMediaUrl(staleAudio, receipt.mediaHost);
+      const oldAudio = await fetch(staleAudio, {
+        method: "HEAD",
+        redirect: "error",
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (oldAudio.status !== 404)
+        throw new Error("Rolled-back audio URL is not confirmed absent (HTTP 404)");
+    }
+    z.object({ timezone: z.literal("America/New_York") }).parse(await api.get("settings"));
+    await api.get(`media/${receipt.artworkId}?context=edit`);
+    const plan = {
+      status: "repair planned (read-only)",
+      postId,
+      title,
+      wordpressScripture,
+      date: `${receipt.request.metadata.date}T12:00:00 America/New_York`,
+      speaker: receipt.speaker,
+      series: receipt.series,
+      artworkId: receipt.artworkId,
+      mediaHost: receipt.mediaHost,
+      intendedPostStatus: "draft",
+    };
+    if (!approved) return plan;
+    receipt.request.wordpressScripture = wordpressScripture;
+    const record = async <T>(action: string, fn: () => Promise<T>): Promise<T> => {
+      receipt.state = "mutating";
+      receipt.journal.push({ action, phase: "intent" });
+      await save(path, receipt);
+      const result = await fn();
+      receipt.journal.push({ action, phase: "complete", result });
+      await save(path, receipt);
+      return result;
+    };
+    try {
+      const media = z
+        .object({ id: z.number().int().positive(), source_url: z.url() })
+        .parse(
+          await record(`REPAIR UPLOAD audio/mpeg for ${postId}`, () =>
+            api.uploadMedia(receipt.request.input),
+          ),
+        );
+      verifyUploadedMediaUrl(media.source_url, receipt.mediaHost);
+      receipt.postId = postId;
+      receipt.mediaId = media.id;
+      receipt.mediaUrl = media.source_url;
+      await record(`REPAIR POST media/${media.id}`, () =>
+        api.post(`media/${media.id}`, { post: postId, title }),
+      );
+      await record(`REPAIR POST sermons/${postId}`, () =>
+        api.post(`sermons/${postId}`, {
+          meta: expectedMeta(receipt, media.source_url),
+          date: `${receipt.request.metadata.date}T12:00:00`,
+        }),
+      );
+      receipt = await verifyPublication(receipt, api);
+      delete receipt.error;
+      await save(path, receipt);
+      return receipt;
+    } catch (error) {
+      receipt.state = "failed";
+      receipt.error = error instanceof Error ? error.message : String(error);
+      await save(path, receipt);
+      throw new Error(`${receipt.error}. Repair stopped; reconcile before any retry.`, {
+        cause: error,
+      });
+    }
+  });
+}
+
 /** Verifies a receipt and publishes its existing draft only with explicit approval. */
 export async function finishPublication(
   path: string,

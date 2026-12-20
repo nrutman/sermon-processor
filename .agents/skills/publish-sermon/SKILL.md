@@ -106,3 +106,21 @@ pnpm publication verify <receipt.json>
 
 Never change transport, delete receipt, create a new plan, or blindly retry upload
 to bypass an error.
+
+### Partial draft with rolled-back audio
+
+After read-only reconciliation, an explicitly selected matching partial draft can
+be repaired through the same receipt. Confirm one primary WordPress scripture
+range with the user. Keep the full scripture in MP3 metadata.
+
+```sh
+pnpm publication repair <receipt.json> --post-id <id> --wordpress-scripture '<primary range>'
+# Present this read-only plan before mutation, then:
+pnpm publication repair <receipt.json> --post-id <id> --wordpress-scripture '<primary range>' --approve
+pnpm publication verify <receipt.json>
+```
+
+Repair requires confirmed rollback of prior uploads, no current attachments, and
+HTTP 404 for any stale audio URL. It updates only the selected draft and journals
+every mutation. After interrupted repair, reconcile; do not retry an upload.
+Publication still requires the separate explicit publication approval above.

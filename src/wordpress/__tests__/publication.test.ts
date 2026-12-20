@@ -12,6 +12,7 @@ import {
   finishPublication,
   planPublication,
   reconcilePublication,
+  repairPublication,
   type PublicationInput,
 } from "../publication.js";
 
@@ -167,7 +168,160 @@ async function drafted() {
   return draftPublication(path, config, api);
 }
 
+async function partialDraft() {
+  const receipt = await drafted();
+  receipt.state = "failed";
+  receipt.journal.push({ action: "DELETE media/50?force=true", phase: "complete" });
+  await writeFile(path, JSON.stringify(receipt));
+  post!.meta = {};
+  const get = api.get;
+  api.get = vi.fn<WordPressApi["get"]>(async (resource) =>
+    resource.startsWith("media?") ? [] : get(resource),
+  );
+  api.post.mockClear();
+  api.uploadMedia.mockClear();
+  return receipt;
+}
+
 describe("receipt publication lifecycle", () => {
+  it("allows stale audio metadata only after confirmed rollback and HTTP 404", async () => {
+    await partialDraft();
+    post!.meta = { _ct_sm_audio_file: mediaUrl };
+    const fetchRemote = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      input === mediaUrl && init?.method === "HEAD"
+        ? new Response(null, { status: 404 })
+        : fetchRemote(input, init),
+    );
+    expect(await repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).toMatchObject({
+      state: "draft",
+      postId: 40,
+    });
+  });
+  it("plans partial-draft repair without changing receipt or remote state", async () => {
+    await partialDraft();
+    const before = await readFile(path, "utf8");
+    expect(await repairPublication(path, config, api, 40, "2 Samuel 23:1-5")).toMatchObject({
+      status: "repair planned (read-only)",
+      postId: 40,
+    });
+    expect(await readFile(path, "utf8")).toBe(before);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
+  it("repairs only the selected draft and preserves full MP3 metadata", async () => {
+    await partialDraft();
+    const result = await repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true);
+    expect(result).toMatchObject({
+      state: "draft",
+      postId: 40,
+      request: { metadata, wordpressScripture: "2 Samuel 23:1-5" },
+    });
+    expect(post?.meta).toMatchObject({
+      _ct_sm_bible01_book: "2 Samuel",
+      _ct_sm_audio_file: mediaUrl,
+    });
+    expect(api.post.mock.calls.some(([resource]) => resource === "sermons")).toBe(false);
+    expect(api.uploadMedia).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    {
+      name: "published draft",
+      change: () => {
+        post!.status = "publish";
+      },
+    },
+    {
+      name: "changed title",
+      change: () => {
+        post!.title = { raw: "Other sermon" };
+      },
+    },
+    {
+      name: "existing audio",
+      change: () => {
+        post!.meta = { _ct_sm_audio_file: mediaUrl };
+      },
+    },
+    {
+      name: "existing attachment",
+      change: () => {
+        const get = api.get;
+        api.get = vi.fn<WordPressApi["get"]>(async (resource) =>
+          resource.startsWith("media?") ? [{ id: 50 }] : get(resource),
+        );
+      },
+    },
+  ])("blocks unsafe repair for $name before uploading", async ({ change }) => {
+    await partialDraft();
+    change();
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      /match the receipt|reconciliation|confirmed absent/,
+    );
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
+  it("rejects a different selected draft without uploading", async () => {
+    await partialDraft();
+    await expect(repairPublication(path, config, api, 41, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      "match the receipt",
+    );
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
+  it.each([
+    {
+      name: "unresolved upload",
+      change: (receipt: Awaited<ReturnType<typeof partialDraft>>) => {
+        receipt.journal.push({ action: "UPLOAD audio/mpeg", phase: "intent" });
+      },
+      message: "Unresolved upload",
+    },
+    {
+      name: "missing rollback",
+      change: (receipt: Awaited<ReturnType<typeof partialDraft>>) => {
+        receipt.journal.pop();
+      },
+      message: "confirmed rollback",
+    },
+  ])("blocks repair with $name", async ({ change, message }) => {
+    const receipt = await partialDraft();
+    change(receipt);
+    await writeFile(path, JSON.stringify(receipt));
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      message,
+    );
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
+  it("preserves uncertain repair upload intent and refuses another upload", async () => {
+    await partialDraft();
+    api.uploadMedia.mockRejectedValue(new Error("Response lost"));
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      "reconcile",
+    );
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      "already attempted",
+    );
+    expect(api.uploadMedia).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({
+      state: "failed",
+      journal: expect.arrayContaining([
+        { action: "REPAIR UPLOAD audio/mpeg for 40", phase: "intent" },
+      ]),
+    });
+  });
+  it("blocks repair verification failures without publishing or removing local audio", async () => {
+    await partialDraft();
+    remoteBody = "wrong";
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      "differs",
+    );
+    expect(post?.status).toBe("draft");
+    await expect(access(request.input)).resolves.toBeUndefined();
+  });
+  it("rejects multi-book scripture before any upload", async () => {
+    request.metadata = { ...metadata, scripture: "1 Samuel 2:1–10; 2 Samuel 23:1–5; Luke 1:46–55" };
+    await expect(planned()).rejects.toThrow("requires one verse range");
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
   it("rejects unsupported scripture during read-only planning", async () => {
     request.metadata = { ...metadata, scripture: "John 3:16" };
     await expect(planned()).rejects.toThrow("requires one verse range");
