@@ -1,19 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { assertAudioInputPath, assertArtworkPath, processRequestSchema } from "../schema.js";
 
+const validRequest = {
+  artwork: "artwork.png",
+  input: "sermon.aiff",
+  output: "sermon.mp3",
+  metadata: {
+    organization: "Example Organization",
+    preacher: "Jane Smith",
+    sermonSeries: "The Kingdom",
+    date: "2026-08-23",
+    scripture: "Matthew 7:7–12",
+  },
+};
+
 describe("processRequestSchema", () => {
   it("applies conservative processing defaults", () => {
     const request = processRequestSchema.parse({
-      artwork: "artwork.png",
-      input: "sermon.aiff",
-      output: "sermon.mp3",
-      metadata: {
-        organization: "Example Organization",
-        preacher: "Jane Smith",
-        sermonSeries: "The Kingdom",
-        date: "2026-08-23",
-        scripture: "Matthew 7:7–12",
-      },
+      ...validRequest,
     });
 
     expect(request.processing).toMatchObject({
@@ -41,16 +45,7 @@ describe("processRequestSchema", () => {
   it("requires a model when transcription-assisted shortening is enabled", () => {
     expect(() =>
       processRequestSchema.parse({
-        artwork: "artwork.png",
-        input: "sermon.aiff",
-        output: "sermon.mp3",
-        metadata: {
-          organization: "Example Organization",
-          preacher: "Jane Smith",
-          sermonSeries: "The Kingdom",
-          date: "2026-08-23",
-          scripture: "Matthew 7:7–12",
-        },
+        ...validRequest,
         processing: { transcription: { enabled: true } },
       }),
     ).toThrow("A Whisper model path is required");
@@ -59,16 +54,7 @@ describe("processRequestSchema", () => {
   it("requires a VAD model when transcription-assisted shortening is enabled", () => {
     expect(() =>
       processRequestSchema.parse({
-        artwork: "artwork.png",
-        input: "sermon.aiff",
-        output: "sermon.mp3",
-        metadata: {
-          organization: "Example Organization",
-          preacher: "Jane Smith",
-          sermonSeries: "The Kingdom",
-          date: "2026-08-23",
-          scripture: "Matthew 7:7–12",
-        },
+        ...validRequest,
         processing: {
           transcription: { enabled: true, modelPath: "/models/ggml-base.en.bin" },
         },
@@ -79,16 +65,8 @@ describe("processRequestSchema", () => {
   it("rejects impossible calendar dates", () => {
     expect(() =>
       processRequestSchema.parse({
-        artwork: "artwork.png",
-        input: "sermon.aiff",
-        output: "sermon.mp3",
-        metadata: {
-          organization: "Example Organization",
-          preacher: "Jane Smith",
-          sermonSeries: "The Kingdom",
-          date: "2026-02-31",
-          scripture: "Matthew 7:7–12",
-        },
+        ...validRequest,
+        metadata: { ...validRequest.metadata, date: "2026-02-31" },
       }),
     ).toThrow("Date is not valid");
   });

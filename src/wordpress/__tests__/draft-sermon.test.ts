@@ -1,7 +1,8 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { rm, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { buildMp3Metadata } from "../../metadata/sermon-metadata.js";
 import type { WordPressApi } from "../client.js";
 import {
@@ -10,6 +11,13 @@ import {
   draftSermonInternals,
   type DraftSermonRequest,
 } from "../draft-sermon.js";
+
+const temporaryDirectories: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
+  );
+});
 
 const metadata = {
   organization: "Example Church",
@@ -52,6 +60,7 @@ async function writeQcReport(
 
 beforeEach(async () => {
   const directory = await mkdtemp(join(tmpdir(), "wordpress-publish-test-"));
+  temporaryDirectories.push(directory);
   const input = join(directory, "SERMON-2026-01-04-Smith.mp3");
   const qcReport = join(directory, "sermon.qc.json");
   await writeFile(input, "audio");

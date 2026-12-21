@@ -28,6 +28,7 @@ describe("transcription configuration", () => {
 
     await expect(
       loadTranscriptionConfig({
+        directory,
         environment: {
           WHISPER_CLI_PATH: "/opt/whisper-cli",
           WHISPER_MODEL_PATH: modelPath,

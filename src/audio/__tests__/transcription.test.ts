@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { rm, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { processingOptionsSchema } from "../../config/schema.js";
 import type { CommandRunner } from "../../process/run-command.js";
 import {
@@ -12,6 +13,13 @@ import {
   type TranscriptWord,
 } from "../transcription.js";
 import type { AudioRuntime } from "../runtime.js";
+
+const temporaryDirectories: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
+  );
+});
 
 const options = processingOptionsSchema.parse({}).transcription;
 const runtime: AudioRuntime = {
@@ -122,6 +130,7 @@ describe("transcription-assisted non-speech detection", () => {
 
   it("runs Whisper, shortens a confirmed gap, and records the tool contract", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcription-test-"));
+    temporaryDirectories.push(directory);
     const analysisInput = join(directory, "analysis.wav");
     const renderInput = join(directory, "render.wav");
     const output = join(directory, "output.wav");
@@ -195,6 +204,7 @@ describe("transcription-assisted non-speech detection", () => {
 
   it("reuses the lossless input when transcription is disabled", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcription-test-"));
+    temporaryDirectories.push(directory);
     const input = join(directory, "input.wav");
     const output = join(directory, "output.wav");
     await writeFile(input, "lossless audio fixture");
