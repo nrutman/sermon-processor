@@ -2,6 +2,32 @@ import { describe, expect, it } from "vitest";
 import { analysisInternals, selectRoomToneInterval } from "../analyze.js";
 
 describe("audio analysis", () => {
+  it.each([
+    {
+      name: "speech overlap",
+      interval: { startSeconds: 1, endSeconds: 3, durationSeconds: 2, rmsDb: -60 },
+      speech: [{ startSeconds: 1.5, endSeconds: 2 }],
+    },
+    {
+      name: "sample shorter than one second",
+      interval: { startSeconds: 1, endSeconds: 1.5, durationSeconds: 0.5, rmsDb: -60 },
+      speech: [],
+    },
+  ])("withholds a room-tone profile for $name", ({ interval, speech }) => {
+    expect(
+      selectRoomToneInterval(
+        {
+          noiseFloorDb: -60,
+          pauseThresholdDb: -48,
+          sampledIntervals: [interval],
+          silenceIntervals: [interval],
+          silenceThresholdDb: -54,
+          usedFallback: false,
+        },
+        speech,
+      ),
+    ).toBeUndefined();
+  });
   it("pairs silence events and closes a trailing interval", () => {
     const output = [
       "silence_start: 1.25",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPremaster, encodeMp3, normalizePremaster, parseNoiseProfile } from "../render.js";
+import { processingOptionsSchema } from "../../config/schema.js";
 import type { AudioRuntime } from "../runtime.js";
 import type { CommandRunner } from "../../process/run-command.js";
 
@@ -36,32 +37,7 @@ describe("final rendering", () => {
       "input.wav",
       "premaster.wav",
       -55,
-      {
-        highpassHz: 75,
-        noiseReductionDb: 10,
-        leadingSpeechConfirmationSeconds: 0.1,
-        silenceMinimumSeconds: 1,
-        retainedSilenceSeconds: 0.4,
-        targetLufs: -16,
-        truePeakDbtp: -1.5,
-        targetLra: 7,
-        handlingNoise: {
-          enabled: true,
-          minimumDurationSeconds: 0.4,
-          maximumDurationSeconds: 1.5,
-          minimumConfidence: 0.86,
-          crossfadeSeconds: 0.03,
-        },
-        transcription: {
-          enabled: false,
-          language: "en",
-          maximumGapSeconds: 30,
-          minimumGapSeconds: 2,
-          minimumWordConfidence: 0.5,
-          retainedGapSeconds: 0.4,
-          crossfadeSeconds: 0.03,
-        },
-      },
+      processingOptionsSchema.parse({}),
       runtime,
       runner,
     );
@@ -85,32 +61,7 @@ describe("final rendering", () => {
         inputTp: -1,
         targetOffset: 0,
       },
-      {
-        highpassHz: 75,
-        noiseReductionDb: 10,
-        leadingSpeechConfirmationSeconds: 0.1,
-        silenceMinimumSeconds: 1,
-        retainedSilenceSeconds: 0.4,
-        targetLufs: -16,
-        truePeakDbtp: -1.5,
-        targetLra: 7,
-        handlingNoise: {
-          enabled: true,
-          minimumDurationSeconds: 0.4,
-          maximumDurationSeconds: 1.5,
-          minimumConfidence: 0.86,
-          crossfadeSeconds: 0.03,
-        },
-        transcription: {
-          enabled: false,
-          language: "en",
-          maximumGapSeconds: 30,
-          minimumGapSeconds: 2,
-          minimumWordConfidence: 0.5,
-          retainedGapSeconds: 0.4,
-          crossfadeSeconds: 0.03,
-        },
-      },
+      processingOptionsSchema.parse({}),
       -3.5,
       runtime,
       runner,

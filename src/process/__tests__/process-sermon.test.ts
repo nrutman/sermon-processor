@@ -1,7 +1,8 @@
 import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { processRequestSchema } from "../../config/schema.js";
 import {
   processSermon,
@@ -10,9 +11,17 @@ import {
 } from "../process-sermon.js";
 import type { CommandRunner } from "../run-command.js";
 
+const temporaryDirectories: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
+  );
+});
+
 describe("processSermon failure handling", () => {
   it("refuses to replace an existing output without explicit approval", async () => {
     const directory = await mkdtemp(join(tmpdir(), "process-sermon-test-"));
+    temporaryDirectories.push(directory);
     const output = join(directory, "sermon.mp3");
     await writeFile(output, "existing output");
     const runner = { run: vi.fn<CommandRunner["run"]>() };

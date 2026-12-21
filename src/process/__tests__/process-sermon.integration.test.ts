@@ -33,7 +33,8 @@ async function hasCommand(command: string): Promise<boolean> {
 
 const ffmpegAvailable = await hasFfmpeg();
 const sayAvailable = process.platform === "darwin" && (await hasCommand("say"));
-const espeakAvailable = await hasCommand("espeak");
+const espeakCommand = (await hasCommand("espeak-ng")) ? "espeak-ng" : "espeak";
+const espeakAvailable = await hasCommand(espeakCommand);
 const ttsAvailable = sayAvailable || espeakAvailable;
 
 function codecLossRunner(failAt?: "pcm" | "mp3" | "peak"): CommandRunner {
@@ -210,7 +211,7 @@ describe.skipIf(!ffmpegAvailable)("sermon processing integration", () => {
       if (sayAvailable) {
         await execa("say", ["-r", "150", "-o", speechPath, words]);
       } else {
-        await execa("espeak", ["-s", "150", "-w", speechPath, words]);
+        await execa(espeakCommand, ["-s", "150", "-w", speechPath, words]);
       }
       await execa("ffmpeg", [
         "-hide_banner",

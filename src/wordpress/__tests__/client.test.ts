@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { rm, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -15,6 +15,13 @@ const httpsRequestMock = vi.hoisted(() =>
 vi.mock("node:https", () => ({ request: httpsRequestMock }));
 
 import { WordPressClient } from "../client.js";
+
+const temporaryDirectories: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
+  );
+});
 
 const wordpressConfig = {
   applicationPassword: "app-password",
@@ -86,6 +93,7 @@ describe("WordPressClient", () => {
 
   it("streams media as a browser-compatible multipart upload", async () => {
     const directory = await mkdtemp(join(tmpdir(), "wordpress-client-test-"));
+    temporaryDirectories.push(directory);
     const path = join(directory, "sermon.mp3");
     await writeFile(path, "audio-data");
     let body = Buffer.alloc(0);
@@ -134,6 +142,7 @@ describe("WordPressClient", () => {
 
   it("reports media upload connection failures", async () => {
     const directory = await mkdtemp(join(tmpdir(), "wordpress-client-test-"));
+    temporaryDirectories.push(directory);
     const path = join(directory, "sermon.mp3");
     await writeFile(path, "audio-data");
     httpsRequestMock.mockImplementation(() => {

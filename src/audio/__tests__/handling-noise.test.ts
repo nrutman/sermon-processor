@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { rm, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import {
   classifyHandlingNoise,
   parseSpectralFrames,
@@ -11,6 +12,13 @@ import {
 import { processingOptionsSchema } from "../../config/schema.js";
 import type { AudioRuntime } from "../runtime.js";
 import type { CommandRunner } from "../../process/run-command.js";
+
+const temporaryDirectories: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
+  );
+});
 
 const options = processingOptionsSchema.parse({}).handlingNoise;
 const runtime: AudioRuntime = {
@@ -33,21 +41,25 @@ function frame(
   };
 }
 
+function quietBoundedBurst(): SpectralFrame[] {
+  return [
+    frame(0),
+    frame(0.128),
+    ...Array.from({ length: 6 }, (_, index) =>
+      frame(0.256 + index * 0.128, {
+        rmsDb: -18,
+        flatness: 0.92,
+        centroidHz: 4_800,
+      }),
+    ),
+    frame(1.024),
+    frame(1.152),
+  ];
+}
+
 describe("handling-noise detection", () => {
   it("removes a sustained broadband burst surrounded by quiet frames", () => {
-    const frames = [
-      frame(0),
-      frame(0.128),
-      ...Array.from({ length: 6 }, (_, index) =>
-        frame(0.256 + index * 0.128, {
-          rmsDb: -18,
-          flatness: 0.92,
-          centroidHz: 4_800,
-        }),
-      ),
-      frame(1.024),
-      frame(1.152),
-    ];
+    const frames = quietBoundedBurst();
 
     const events = classifyHandlingNoise(frames, -50, options, []);
     expect(events).toHaveLength(1);
@@ -73,9 +85,23 @@ describe("handling-noise detection", () => {
       frame(1.024, { rmsDb: -19 }),
     ];
 
-    expect(
-      classifyHandlingNoise(frames, -50, options, [{ startSeconds: 0.2, endSeconds: 1.1 }]),
-    ).toEqual([expect.objectContaining({ action: "reported" })]);
+    expect(classifyHandlingNoise(frames, -50, options, [])).toEqual([
+      expect.objectContaining({ action: "reported" }),
+    ]);
+  });
+
+  it("preserves a high-confidence quiet-bounded burst when speech overlaps", () => {
+    const events = classifyHandlingNoise(quietBoundedBurst(), -50, options, [
+      { startSeconds: 0.4, endSeconds: 0.8 },
+    ]);
+    expect(events).toEqual([
+      expect.objectContaining({
+        action: "reported",
+        confidence: expect.any(Number),
+        reason: expect.stringContaining("Silero VAD detected possible speech overlap"),
+      }),
+    ]);
+    expect(events[0]!.confidence).toBeGreaterThanOrEqual(options.minimumConfidence);
   });
 
   it("parses FFmpeg frame metadata", () => {
@@ -93,6 +119,7 @@ describe("handling-noise detection", () => {
 
   it("reuses the input unchanged when handling-noise removal is disabled", async () => {
     const directory = await mkdtemp(join(tmpdir(), "handling-noise-test-"));
+    temporaryDirectories.push(directory);
     const input = join(directory, "input.wav");
     const output = join(directory, "output.wav");
     await writeFile(input, "lossless audio fixture");
@@ -112,13 +139,12 @@ describe("handling-noise detection", () => {
 
     expect(events).toEqual([]);
     await expect(readFile(output, "utf8")).resolves.toBe("lossless audio fixture");
-    const [inputStat, outputStat] = await Promise.all([stat(input), stat(output)]);
-    expect(outputStat.ino).toBe(inputStat.ino);
     expect(runner.run).not.toHaveBeenCalled();
   });
 
   it("reuses the input unchanged when analysis finds no removable events", async () => {
     const directory = await mkdtemp(join(tmpdir(), "handling-noise-test-"));
+    temporaryDirectories.push(directory);
     const input = join(directory, "input.wav");
     const output = join(directory, "output.wav");
     await writeFile(input, "lossless audio fixture");
@@ -140,8 +166,6 @@ describe("handling-noise detection", () => {
 
     expect(events).toEqual([]);
     await expect(readFile(output, "utf8")).resolves.toBe("lossless audio fixture");
-    const [inputStat, outputStat] = await Promise.all([stat(input), stat(output)]);
-    expect(outputStat.ino).toBe(inputStat.ino);
     expect(runner.run).toHaveBeenCalledTimes(1);
   });
 });

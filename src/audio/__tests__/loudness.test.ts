@@ -2,6 +2,26 @@ import { describe, expect, it } from "vitest";
 import { parseLoudnessMeasurement, verifyOutputLoudness } from "../loudness.js";
 
 describe("parseLoudnessMeasurement", () => {
+  it("rejects missing measurements instead of inventing silence metrics", () => {
+    expect(() => parseLoudnessMeasurement("FFmpeg failed before loudnorm")).toThrow(
+      "did not return a loudness measurement",
+    );
+  });
+  it.each(["input_i", "input_tp", "input_lra", "input_thresh", "target_offset"])(
+    "rejects non-finite %s measurements",
+    (field) => {
+      const values = {
+        input_i: "-16",
+        input_tp: "-2",
+        input_lra: "3",
+        input_thresh: "-26",
+        target_offset: "0",
+      };
+      expect(() =>
+        parseLoudnessMeasurement(JSON.stringify({ ...values, [field]: "-inf" })),
+      ).toThrow(`invalid loudness value for ${field}`);
+    },
+  );
   it("extracts FFmpeg loudnorm JSON from surrounding log output", () => {
     const output = `noise before\n{
       "input_i" : "-22.40",
@@ -30,13 +50,15 @@ describe("verifyOutputLoudness", () => {
     targetOffset: 0,
   };
 
-  it("accepts encoded output within the explicit tolerance", () => {
-    expect(() => verifyOutputLoudness(measurement, { lufs: -16, truePeak: -1.5 })).not.toThrow();
+  it.each([-18, -16.2, -14])("accepts encoded loudness %s at or within tolerance", (inputI) => {
+    expect(() =>
+      verifyOutputLoudness({ ...measurement, inputI }, { lufs: -16, truePeak: -1.5 }),
+    ).not.toThrow();
   });
 
-  it("rejects output that misses the loudness contract", () => {
+  it.each([-18.1, -13.9])("rejects loudness %s outside delivery tolerance", (inputI) => {
     expect(() =>
-      verifyOutputLoudness({ ...measurement, inputI: -18.1 }, { lufs: -16, truePeak: -1.5 }),
+      verifyOutputLoudness({ ...measurement, inputI }, { lufs: -16, truePeak: -1.5 }),
     ).toThrow("outside");
   });
 

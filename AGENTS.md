@@ -82,7 +82,7 @@ minimumReleaseAgeStrict: true
 - Use coverage to find untested behavior, not to justify trivial callback/wrapper tests or unreachable post-validation guards.
 - Prioritize audio integrity, publication safety, rollback behavior, and stable external-service contracts.
 
-Whenever tests change, review the whole affected test surface and **present findings and recommendations**:
+Whenever writing, changing, or reviewing tests, evaluate the whole affected test surface, not only the changed lines. **Present findings and recommendations** for all three questions below, citing concrete files and cases. Let the user choose optional additions, consolidations, or removals; carry out explicitly requested changes.
 
 | Question                   | Look for                                                                                           |
 | -------------------------- | -------------------------------------------------------------------------------------------------- |

@@ -184,20 +184,90 @@ async function partialDraft() {
 }
 
 describe("receipt publication lifecycle", () => {
-  it("allows stale audio metadata only after confirmed rollback and HTTP 404", async () => {
-    await partialDraft();
-    post!.meta = { _ct_sm_audio_file: mediaUrl };
-    const fetchRemote = vi.mocked(fetch).getMockImplementation()!;
-    vi.mocked(fetch).mockImplementation(async (input, init) =>
-      input === mediaUrl && init?.method === "HEAD"
-        ? new Response(null, { status: 404 })
-        : fetchRemote(input, init),
+  it("repairs a legacy incomplete multi-book receipt and supports subsequent verification", async () => {
+    const receipt = await partialDraft();
+    receipt.request.metadata = {
+      ...metadata,
+      scripture: "1 Samuel 2:1–10; 2 Samuel 23:1–5; Luke 1:46–55",
+    };
+    const qc = JSON.parse(await readFile(request.qcReport, "utf8"));
+    qc.metadata = buildMp3Metadata(receipt.request.metadata);
+    const qcBytes = JSON.stringify(qc);
+    await writeFile(request.qcReport, qcBytes);
+    receipt.qcSha256 = createHash("sha256").update(qcBytes).digest("hex");
+    delete receipt.postId;
+    delete receipt.mediaId;
+    delete receipt.mediaUrl;
+    delete receipt.postUrl;
+    receipt.journal = receipt.journal.filter(
+      (entry) => !(entry.action === "POST sermons" && entry.phase === "complete"),
     );
-    expect(await repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).toMatchObject({
+    await writeFile(path, JSON.stringify(receipt));
+    const originalAudio = await readFile(request.input);
+    await repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true);
+    expect(await finishPublication(path, config, api)).toMatchObject({
       state: "draft",
       postId: 40,
+      request: { metadata: receipt.request.metadata, wordpressScripture: "2 Samuel 23:1-5" },
+    });
+    expect(await readFile(request.input)).toEqual(originalAudio);
+    expect(await readFile(request.qcReport, "utf8")).toBe(qcBytes);
+    expect(post?.meta).toMatchObject({
+      _ct_sm_bible01_book: "2 Samuel",
+      _ct_sm_bible01_start_chap: "23",
     });
   });
+  it.each([403, 404])(
+    "allows stale audio HTTP %s after confirmed WordPress rollback",
+    async (status) => {
+      await partialDraft();
+      post!.meta = { _ct_sm_audio_file: mediaUrl };
+      const fetchRemote = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) =>
+        input === mediaUrl && init?.method === "HEAD"
+          ? new Response(null, { status })
+          : fetchRemote(input, init),
+      );
+      expect(await repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).toMatchObject(
+        {
+          state: "draft",
+          postId: 40,
+        },
+      );
+    },
+  );
+  it("rejects stale HTTP 403 without confirmed WordPress rollback", async () => {
+    const receipt = await partialDraft();
+    receipt.journal.pop();
+    await writeFile(path, JSON.stringify(receipt));
+    post!.meta = { _ct_sm_audio_file: mediaUrl };
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      "confirmed rollback",
+    );
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
+  it("rejects stale HTTP 403 for a URL not recorded in the rolled-back upload", async () => {
+    await partialDraft();
+    post!.meta = { _ct_sm_audio_file: "https://media.example.org/wp-content/uploads/other.mp3" };
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
+    await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
+      "Existing audio requires reconciliation",
+    );
+    expect(api.uploadMedia).not.toHaveBeenCalled();
+  });
+  it.each([200, 302, 500])(
+    "blocks stale audio HTTP %s despite WordPress rollback",
+    async (status) => {
+      await partialDraft();
+      post!.meta = { _ct_sm_audio_file: mediaUrl };
+      vi.mocked(fetch).mockResolvedValue(new Response(null, { status }));
+      await expect(
+        repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true),
+      ).rejects.toThrow(`unexpected HTTP ${status}`);
+      expect(api.uploadMedia).not.toHaveBeenCalled();
+    },
+  );
   it("plans partial-draft repair without changing receipt or remote state", async () => {
     await partialDraft();
     const before = await readFile(path, "utf8");
@@ -238,12 +308,6 @@ describe("receipt publication lifecycle", () => {
       },
     },
     {
-      name: "existing audio",
-      change: () => {
-        post!.meta = { _ct_sm_audio_file: mediaUrl };
-      },
-    },
-    {
       name: "existing attachment",
       change: () => {
         const get = api.get;
@@ -256,7 +320,7 @@ describe("receipt publication lifecycle", () => {
     await partialDraft();
     change();
     await expect(repairPublication(path, config, api, 40, "2 Samuel 23:1-5", true)).rejects.toThrow(
-      /match the receipt|reconciliation|confirmed absent/,
+      /match the receipt|reconciliation/,
     );
     expect(api.uploadMedia).not.toHaveBeenCalled();
   });

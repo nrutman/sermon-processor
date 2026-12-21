@@ -537,8 +537,10 @@ export async function repairPublication(
         redirect: "error",
         signal: AbortSignal.timeout(30_000),
       });
-      if (oldAudio.status !== 404)
-        throw new Error("Rolled-back audio URL is not confirmed absent (HTTP 404)");
+      // S3 masks missing objects with 403 without ListBucket permission. Confirmed
+      // WordPress rollback and empty attachment searches above are the deletion evidence.
+      if (oldAudio.status !== 404 && oldAudio.status !== 403)
+        throw new Error(`Rolled-back audio URL returned unexpected HTTP ${oldAudio.status}`);
     }
     z.object({ timezone: z.literal("America/New_York") }).parse(await api.get("settings"));
     await api.get(`media/${receipt.artworkId}?context=edit`);
